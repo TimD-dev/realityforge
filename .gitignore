@@ -1,0 +1,20 @@
+# Scan photos and pipeline output (gigabytes, never committed)
+/data/
+/work/
+
+# Python
+/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+dist/
+*.egg-info/
+
+# Godot import cache
+godot/.godot/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
