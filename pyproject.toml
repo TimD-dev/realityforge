@@ -7,7 +7,11 @@ authors = [
     { name = "Tim Pascal Debus", email = "timdebus03@gmail.com" }
 ]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "numpy>=2.4.6",
+    "pillow>=12.3.0",
+    "trimesh>=5.1.0",
+]
 
 [project.scripts]
 realityforge = "realityforge.main:main"
@@ -15,3 +19,8 @@ realityforge = "realityforge.main:main"
 [build-system]
 requires = ["uv_build>=0.12.13,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
