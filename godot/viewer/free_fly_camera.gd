@@ -1,8 +1,9 @@
 extends Camera3D
 ## Free-fly camera for inspecting an asset from every angle.
 ##
-## Hold the right mouse button to look around. WASD moves, Q and E move down and up,
-## Shift moves faster, and the scroll wheel changes the base speed. Escape releases the mouse.
+## Hold the left or right mouse button to look around. WASD moves, Ctrl and Space move
+## down and up, Shift moves faster, and the scroll wheel changes the base speed.
+## Escape releases the mouse.
 
 const SPEED_STEP := 1.25
 const MAX_PITCH := PI / 2 - 0.01
@@ -33,7 +34,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _handle_mouse_button(event: InputEventMouseButton) -> void:
 	match event.button_index:
-		MOUSE_BUTTON_RIGHT:
+		MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if event.pressed else Input.MOUSE_MODE_VISIBLE
 		MOUSE_BUTTON_WHEEL_UP:
 			if event.pressed:
@@ -53,9 +54,9 @@ func _process(delta: float) -> void:
 		direction -= basis.x
 	if Input.is_physical_key_pressed(KEY_D):
 		direction += basis.x
-	if Input.is_physical_key_pressed(KEY_Q):
+	if Input.is_physical_key_pressed(KEY_CTRL):
 		direction -= Vector3.UP
-	if Input.is_physical_key_pressed(KEY_E):
+	if Input.is_physical_key_pressed(KEY_SPACE):
 		direction += Vector3.UP
 	if direction == Vector3.ZERO:
 		return
