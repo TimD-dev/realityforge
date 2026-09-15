@@ -73,12 +73,8 @@ def _find_obj(engine_output: Path) -> Path:
 
 def postprocess(scan: str, engine_output: Path, output_dir: Path) -> Path:
     """Load the textured OBJ, stand it on the origin Y-up and write a GLB. Returns the GLB path."""
-    loaded = trimesh.load(_find_obj(engine_output))
-    if isinstance(loaded, trimesh.Scene):
-        geometries = list(loaded.geometry.values())
-        mesh = geometries[0] if len(geometries) == 1 else trimesh.util.concatenate(geometries)
-    else:
-        mesh = loaded
+    geometries = list(trimesh.load_scene(_find_obj(engine_output)).geometry.values())
+    mesh = geometries[0] if len(geometries) == 1 else trimesh.util.concatenate(geometries)
     low, high = mesh.bounds
     bottom_centre = np.array([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, low[2]])
     mesh.apply_translation(-bottom_centre)

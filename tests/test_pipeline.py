@@ -62,7 +62,7 @@ def test_exported_glb_stands_y_up_on_the_origin(repo, fake_engine, write_photos)
 
     exported = run_pipeline("tower_001", repo, fake_engine)
 
-    mesh = trimesh.load(exported, force="mesh")
+    mesh = trimesh.load_mesh(exported)
     low, high = mesh.bounds
     assert low[1] == pytest.approx(0.0)
     assert high[1] == pytest.approx(4.0)
