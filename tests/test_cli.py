@@ -13,7 +13,7 @@ def test_run_subcommand_exports_glb_relative_to_the_repo_root(tmp_path: Path, mo
     exit_code = main(["run", "tower_001"])
 
     assert exit_code == 0
-    assert (tmp_path / "godot" / "assets" / "tower_001.glb").is_file()
+    assert (tmp_path / "godot" / "viewer" / "assets" / "tower_001.glb").is_file()
 
 
 def test_run_subcommand_reports_pipeline_errors_and_exits_nonzero(tmp_path: Path, monkeypatch, capsys):

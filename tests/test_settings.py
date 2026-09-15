@@ -8,7 +8,7 @@ def test_missing_repo_settings_file_falls_back_to_repo_layout_defaults(tmp_path:
 
     assert settings.data_dir == tmp_path / "data"
     assert settings.work_dir == tmp_path / "work"
-    assert settings.viewer_assets_dir == tmp_path / "godot" / "assets"
+    assert settings.viewer_assets_dir == tmp_path / "godot" / "viewer" / "assets"
     assert settings.nodeodm_url == "http://localhost:3000"
 
 
@@ -20,7 +20,7 @@ def test_repo_settings_file_overrides_only_the_fields_it_names(tmp_path: Path):
     assert settings.work_dir == tmp_path / "scratch"
     assert settings.nodeodm_url == "http://odm:9000"
     assert settings.data_dir == tmp_path / "data"
-    assert settings.viewer_assets_dir == tmp_path / "godot" / "assets"
+    assert settings.viewer_assets_dir == tmp_path / "godot" / "viewer" / "assets"
 
 
 def test_missing_scan_settings_file_falls_back_to_defaults(tmp_path: Path):

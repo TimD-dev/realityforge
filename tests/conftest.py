@@ -30,7 +30,7 @@ def repo(tmp_path: Path) -> RepoSettings:
     return RepoSettings(
         data_dir=tmp_path / "data",
         work_dir=tmp_path / "work",
-        viewer_assets_dir=tmp_path / "godot" / "assets",
+        viewer_assets_dir=tmp_path / "godot" / "viewer" / "assets",
     )
 
 

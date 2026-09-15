@@ -18,7 +18,7 @@ class RepoSettings:
 
     data_dir: Path = Path("data")
     work_dir: Path = Path("work")
-    viewer_assets_dir: Path = Path("godot") / "assets"
+    viewer_assets_dir: Path = Path("godot") / "viewer" / "assets"
     nodeodm_url: str = "http://localhost:3000"
 
 
