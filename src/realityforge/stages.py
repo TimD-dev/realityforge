@@ -8,7 +8,6 @@ import shutil
 from pathlib import Path
 
 import numpy as np
-import trimesh
 from PIL import Image, UnidentifiedImageError
 
 from realityforge.engine import Engine
@@ -71,16 +70,19 @@ def _find_obj(engine_output: Path) -> Path:
     return objs[0]
 
 
-def postprocess(scan: str, engine_output: Path, output_dir: Path) -> Path:
-    """Load the textured OBJ, stand it on the origin Y-up and write a GLB. Returns the GLB path."""
+def postprocess(engine_output: Path, glb_path: Path) -> Path:
+    """Load the textured OBJ, stand it on the origin Y-up and write it to ``glb_path``."""
+    # Imported here: trimesh takes about a second to import, which would dominate a run
+    # that skips every stage, or a status check.
+    import trimesh
+
     geometries = list(trimesh.load_scene(_find_obj(engine_output)).geometry.values())
     mesh = geometries[0] if len(geometries) == 1 else trimesh.util.concatenate(geometries)
     low, high = mesh.bounds
     bottom_centre = np.array([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, low[2]])
     mesh.apply_translation(-bottom_centre)
     mesh.apply_transform(Z_UP_TO_Y_UP)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    glb_path = output_dir / f"{scan}.glb"
+    glb_path.parent.mkdir(parents=True, exist_ok=True)
     trimesh.Scene(mesh).export(glb_path, file_type="glb")
     return glb_path
 

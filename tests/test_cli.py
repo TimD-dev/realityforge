@@ -5,15 +5,22 @@ import pytest
 from realityforge.main import main
 
 
-def test_run_subcommand_exports_glb_relative_to_the_repo_root(tmp_path: Path, monkeypatch, write_photos):
+@pytest.fixture
+def cli_repo(tmp_path: Path, monkeypatch, write_photos) -> Path:
+    """A repo root with a settings file and a scan called tower_001, as the current directory."""
     (tmp_path / "realityforge.toml").write_text("")
     write_photos(tmp_path / "data" / "tower_001")
-    monkeypatch.chdir(tmp_path / "data")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_run_subcommand_exports_glb_relative_to_the_repo_root(cli_repo: Path, monkeypatch):
+    monkeypatch.chdir(cli_repo / "data")
 
     exit_code = main(["run", "tower_001"])
 
     assert exit_code == 0
-    assert (tmp_path / "godot" / "viewer" / "assets" / "tower_001.glb").is_file()
+    assert (cli_repo / "godot" / "viewer" / "assets" / "tower_001.glb").is_file()
 
 
 def test_run_subcommand_reports_pipeline_errors_and_exits_nonzero(tmp_path: Path, monkeypatch, capsys):
@@ -31,3 +38,39 @@ def test_run_without_a_scan_name_is_a_usage_error():
         main(["run"])
 
     assert raised.value.code == 2
+
+
+def test_run_from_an_unknown_stage_reports_the_valid_names_and_exits_nonzero(cli_repo: Path, capsys):
+    exit_code = main(["run", "tower_001", "--from", "polish"])
+
+    assert exit_code == 1
+    assert "valid stages are ingest, reconstruct, postprocess, export" in capsys.readouterr().err
+
+
+def test_run_from_a_stage_reaches_the_pipeline(cli_repo: Path):
+    assert main(["run", "tower_001"]) == 0
+    work = cli_repo / "work" / "tower_001"
+    for stage in ("reconstruct", "postprocess"):
+        (work / stage / "sentinel.txt").write_text("")
+
+    exit_code = main(["run", "tower_001", "--from", "postprocess"])
+
+    assert exit_code == 0
+    assert (work / "reconstruct" / "sentinel.txt").is_file()
+    assert not (work / "postprocess" / "sentinel.txt").exists()
+
+
+def test_status_subcommand_prints_each_stage_as_done_or_pending(cli_repo: Path, capsys):
+    assert main(["run", "tower_001"]) == 0
+    (cli_repo / "work" / "tower_001" / "export" / "done").unlink()
+    capsys.readouterr()
+
+    exit_code = main(["status", "tower_001"])
+
+    assert exit_code == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "ingest       done",
+        "reconstruct  done",
+        "postprocess  done",
+        "export       pending",
+    ]
