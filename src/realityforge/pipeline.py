@@ -58,9 +58,13 @@ def run_pipeline(
     glb_path = output["postprocess"] / f"{scan}.glb"
 
     steps: dict[str, StageStep] = {
-        "ingest": lambda: stages.ingest(scan, scan_dir, output["ingest"]),
-        "reconstruct": lambda: stages.reconstruct(engine, scan_dir, scan_settings, output["reconstruct"]),
-        "postprocess": lambda: stages.postprocess(output["reconstruct"], glb_path),
+        "ingest": lambda: stages.ingest(scan, scan_dir, scan_settings, output["ingest"]),
+        "reconstruct": lambda: stages.reconstruct(
+            engine, scan_dir, stages.find_boundary(output["ingest"]), scan_settings, output["reconstruct"]
+        ),
+        "postprocess": lambda: stages.postprocess(
+            output["reconstruct"], stages.read_orbit(output["ingest"]), glb_path
+        ),
         "export": lambda: stages.export(glb_path, repo.viewer_assets_dir, output["export"]),
     }
     for stage in STAGES:

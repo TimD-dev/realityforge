@@ -33,9 +33,10 @@ class Engine(Protocol):
 
 
 class FakeEngine:
-    """Copies a fixture textured OBJ (with its MTL and textures) into the output folder.
+    """Copies the fixture folder into the output folder.
 
-    It also records what it was asked to do in ``fake_engine_request.json`` so tests can
+    The fixture holds a textured OBJ with its MTL and texture, plus the engine's georeferencing
+    offset file in the same layout the real engine output has. The fake engine also records what it was asked to do in ``fake_engine_request.json`` so tests can
     check the settings and boundary handed to the engine through the work folder.
     """
 
@@ -54,9 +55,7 @@ class FakeEngine:
     ) -> Path:
         if not self.fixture_dir.is_dir():
             raise EngineError(f"Fake engine fixture folder not found: {self.fixture_dir}")
-        for source in self.fixture_dir.iterdir():
-            if source.is_file():
-                shutil.copy2(source, output_dir / source.name)
+        shutil.copytree(self.fixture_dir, output_dir, dirs_exist_ok=True)
         request = {
             "photo_dir": str(photo_dir),
             "boundary_path": None if boundary_path is None else str(boundary_path),
