@@ -11,7 +11,8 @@ sequenceDiagram
     participant Stages as stages.py
     participant Photos as photos.py
     participant Geometry as orbit.py / geometry.py
-    participant Engine as FakeEngine
+    participant Engine as NodeODMEngine
+    participant Node as NodeODM node
     participant Disk as Filesystem
 
     User->>CLI: realityforge run SCAN [--from STAGE]
@@ -63,9 +64,19 @@ sequenceDiagram
             else reconstruct
                 Pipeline->>Stages: Find optional boundary and reconstruct(...)
                 Stages->>Engine: reconstruct(photos, boundary, settings, output, callback)
-                Engine->>Disk: Copy fixture OBJ, materials, texture and georeference
-                Engine->>Disk: Write fake_engine_request.json
-                Engine->>Stages: Report progress
+                Engine->>Node: Check the node answers
+                break Node unreachable
+                    Engine-->>CLI: EngineError naming docker compose up -d
+                    CLI-->>User: Error message and exit code 1
+                end
+                Engine->>Node: Upload photos and create task with options and boundary
+                Engine->>Disk: Write nodeodm_task.json
+                loop Until the task completes or fails
+                    Engine->>Node: Poll task status
+                    Engine->>Stages: Report progress on change and heartbeat
+                end
+                Engine->>Node: Download task output
+                Engine->>Disk: Extract OBJ, materials, textures and georeference
                 Engine-->>Stages: Output directory
 
             else postprocess
@@ -100,6 +111,6 @@ sequenceDiagram
 
 ## Notes
 
-- `FakeEngine` copies a test mesh; it does not reconstruct or clip real photos yet.
+- `NodeODMEngine` needs a running NodeODM node; tests use `FakeEngine`, which copies a fixture mesh instead.
 - `realityforge status SCAN` only checks each stage's `done` marker and prints done/pending; it does not run the pipeline.
 - The diagram illustrates one error path. Other `PipelineError` and `EngineError` exceptions during the pipeline are also caught by the CLI, which prints an error and returns exit code 1. A failed stage receives no new `done` marker.

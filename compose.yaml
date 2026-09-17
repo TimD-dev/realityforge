@@ -1,0 +1,13 @@
+# The NodeODM node that the reconstruct stage talks to. Start it from the repo root with
+# `docker compose up -d`; it listens on http://localhost:3000, which is the default node URL
+# in the repo settings. Task data lives in a named volume so it survives container restarts.
+services:
+  nodeodm:
+    image: opendronemap/nodeodm
+    ports:
+      - "3000:3000"
+    volumes:
+      - nodeodm-data:/var/www/data
+
+volumes:
+  nodeodm-data:
