@@ -1,5 +1,6 @@
 import json
 import logging
+import shutil
 import struct
 from pathlib import Path
 
@@ -7,6 +8,9 @@ import pytest
 import trimesh
 from PIL import Image
 
+from conftest import FIXTURES
+
+from realityforge.engine import FakeEngine
 from realityforge.pipeline import STAGE_DONE_MARKER, run_pipeline
 from realityforge.stages import PipelineError
 
@@ -118,6 +122,7 @@ def test_scan_settings_next_to_photos_reach_the_engine_with_defaults_for_absent_
         "quality": "high",
     }
     assert request["boundary_path"] is None
+    assert request["photos"] == ["photo_000.JPG", "photo_001.JPG", "photo_002.JPG"]
 
 
 def prepare_ingest_output(work: Path, manifest: dict) -> None:
@@ -164,3 +169,47 @@ def test_reconstruct_hands_the_boundary_ingest_wrote_to_the_engine(repo, fake_en
 
     request = json.loads((work / "reconstruct" / "fake_engine_request.json").read_text())
     assert Path(request["boundary_path"]) == work / "ingest" / "boundary.geojson"
+
+
+def write_curtained_fixture(fixture_dir: Path) -> None:
+    """An engine output like the real one: a 20 m ground square at z=0 carrying a 2 by 2 by 4 box,
+    with a 10 m curtain hanging off one edge of the ground in 1 m rows, textured like the box fixture."""
+    shutil.copytree(FIXTURES / "fake_engine", fixture_dir)
+    (fixture_dir / "box.obj").unlink()
+    Point = tuple[float, float, float]
+    vertices: list[Point] = []
+    faces: list[tuple[int, int, int]] = []
+
+    def quad(a: Point, b: Point, c: Point, d: Point) -> None:
+        start = len(vertices) + 1
+        vertices.extend([a, b, c, d])
+        faces.extend([(start, start + 1, start + 2), (start, start + 2, start + 3)])
+
+    quad((-10, -10, 0), (10, -10, 0), (10, 10, 0), (-10, 10, 0))
+    for x0, y0, x1, y1 in ((-1, -1, 1, -1), (1, -1, 1, 1), (1, 1, -1, 1), (-1, 1, -1, -1)):
+        quad((x0, y0, 0), (x1, y1, 0), (x1, y1, 4), (x0, y0, 4))
+    quad((-1, -1, 4), (1, -1, 4), (1, 1, 4), (-1, 1, 4))
+    for row in range(10):
+        quad((10, -10, -row), (10, 10, -row), (10, 10, -row - 1), (10, -10, -row - 1))
+    lines = ["mtllib box.mtl", "usemtl box"]
+    lines += [f"v {x} {y} {z}" for x, y, z in vertices]
+    lines += ["vt 0 0", "vt 1 0", "vt 1 1", "vt 0 1"]
+    lines += [f"f {a}/{(a - 1) % 4 + 1} {b}/{(b - 1) % 4 + 1} {c}/{(c - 1) % 4 + 1}" for a, b, c in faces]
+    (fixture_dir / "curtained.obj").write_text("\n".join(lines) + "\n")
+
+
+def test_postprocess_drops_the_curtain_and_stands_the_ground_at_the_origin(repo, write_photos, tmp_path):
+    write_photos(repo.data_dir / "tower_001")
+    write_curtained_fixture(tmp_path / "curtained_engine")
+
+    exported = run_pipeline("tower_001", repo, FakeEngine(tmp_path / "curtained_engine"))
+
+    mesh = trimesh.load_mesh(exported)
+    low, high = mesh.bounds
+    # The ground is at Y=0 with the box standing on it. Of the curtain, only the top row survives,
+    # since faces go when they lie entirely a metre or more below the ground.
+    assert high[1] == pytest.approx(4.0)
+    assert low[1] == pytest.approx(-1.0)
+    ground = mesh.vertices[abs(mesh.vertices[:, 0]) < 5]
+    assert ground[:, 1].min() == pytest.approx(0.0)
+    assert len(glb_json(exported)["images"]) == 1

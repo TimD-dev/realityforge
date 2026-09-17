@@ -5,22 +5,22 @@ from __future__ import annotations
 import json
 import logging
 import shutil
-from dataclasses import asdict
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 
-from realityforge.engine import Engine
+from realityforge.engine import Engine, ReconstructionRequest
+from realityforge.engine_output import find_obj, read_georeference
 from realityforge.geometry import Z_UP_TO_Y_UP
-from realityforge.orbit import MIN_GPS_PHOTOS, Georeference, Orbit, boundary_geojson, fit_orbit
+from realityforge.ground import trim_to_ground
+from realityforge.manifest import BOUNDARY_FILENAME, Manifest
+from realityforge.orbit import MIN_GPS_PHOTOS, boundary_geojson, fit_orbit
 from realityforge.photos import read_photo
 from realityforge.settings import ScanSettings
 
 log = logging.getLogger("realityforge")
 
-MANIFEST_FILENAME = "manifest.json"
-BOUNDARY_FILENAME = "boundary.geojson"
-GEOREFERENCE_FILENAME = "odm_georeferencing_model_geo.txt"
 EXPORT_RECORD_FILENAME = "export.json"
 
 
@@ -62,84 +62,65 @@ def ingest(scan: str, scan_dir: Path, settings: ScanSettings, output_dir: Path) 
         (output_dir / boundary_name).write_text(
             json.dumps(boundary_geojson(orbit, settings.clip_fraction), indent=2)
         )
-    manifest = {
-        "scan": scan,
-        "photo_count": len(photos),
-        "photos": [photo.name for photo in photos],
-        "gps_found": bool(positions),
-        "gps_count": len(positions),
-        "orbit": None if orbit is None else asdict(orbit),
-        "boundary": boundary_name,
-    }
-    manifest_path = output_dir / MANIFEST_FILENAME
-    manifest_path.write_text(json.dumps(manifest, indent=2))
-    return manifest_path
-
-
-def find_boundary(ingest_output: Path) -> Path | None:
-    """The boundary GeoJSON ingest wrote, or None when the scan is not clipped."""
-    boundary = ingest_output / BOUNDARY_FILENAME
-    return boundary if boundary.is_file() else None
-
-
-def read_orbit(ingest_output: Path) -> Orbit | None:
-    """The orbit ingest recorded in its manifest, or None when the scan has none."""
-    manifest = json.loads((ingest_output / MANIFEST_FILENAME).read_text())
-    orbit = manifest.get("orbit")
-    return None if orbit is None else Orbit(**orbit)
+    manifest = Manifest(
+        scan=scan,
+        photos=tuple(photo.name for photo in photos),
+        gps_count=len(positions),
+        orbit=orbit,
+        boundary=boundary_name,
+    )
+    return manifest.write(output_dir)
 
 
 def reconstruct(
-    engine: Engine, scan_dir: Path, boundary_path: Path | None, settings: ScanSettings, output_dir: Path
+    engine: Engine, scan_dir: Path, settings: ScanSettings, ingest_output: Path, output_dir: Path
 ) -> Path:
-    """Hand the photos and the boundary, if any, to the engine. Returns the engine output directory."""
+    """Hand the photos ingest accepted and the boundary it wrote, if any, to the engine.
+
+    Returns the engine output directory.
+    """
+    manifest = Manifest.read(ingest_output)
+    request = ReconstructionRequest(
+        scan=manifest.scan,
+        photos=manifest.photo_paths(scan_dir),
+        boundary_path=manifest.boundary_path(ingest_output),
+        settings=settings,
+    )
     output_dir.mkdir(parents=True, exist_ok=True)
 
     def report(fraction: float, message: str) -> None:
         log.info("reconstruct %3.0f%% %s", fraction * 100, message)
 
-    return engine.reconstruct(scan_dir, boundary_path, settings, output_dir, report)
+    return engine.reconstruct(request, output_dir, report)
 
 
-def _find_obj(engine_output: Path) -> Path:
-    objs = sorted(engine_output.rglob("*.obj"))
-    if not objs:
-        raise PipelineError(f"Engine produced no OBJ file under {engine_output}")
-    return objs[0]
+def postprocess(engine_output: Path, ingest_output: Path, glb_path: Path) -> Path:
+    """Load the textured OBJ, trim what hangs below the ground, stand it on the origin Y-up
+    and write it to ``glb_path``.
 
-
-def _read_georeference(engine_output: Path) -> Georeference:
-    files = sorted(engine_output.rglob(GEOREFERENCE_FILENAME))
-    if not files:
-        raise PipelineError(
-            f"Engine output carries no {GEOREFERENCE_FILENAME} under {engine_output}, "
-            "so the orbit centre cannot be placed in its frame"
-        )
-    try:
-        return Georeference.parse(files[0].read_text())
-    except ValueError as error:
-        raise PipelineError(f"Cannot read {files[0]}: {error}") from error
-
-
-def postprocess(engine_output: Path, orbit: Orbit | None, glb_path: Path) -> Path:
-    """Load the textured OBJ, stand it on the origin Y-up and write it to ``glb_path``.
-
-    With an orbit, the horizontal origin is the orbit centre placed in the engine's frame through
-    the offset file the engine output carries. Without one, it is the bounding-box centre. The
-    vertical origin is the lowest vertex either way.
+    With an orbit in the manifest, the horizontal origin is the orbit centre placed in the
+    engine's frame through the offset file the engine output carries. Without one, it is the
+    bounding-box centre. The vertical origin is the ground level either way, so the structure's
+    base stands at Y=0 and a ground that slopes away from it dips below.
     """
     # Imported here: trimesh takes about a second to import, which would dominate a run
     # that skips every stage, or a status check.
     import trimesh
 
-    geometries = list(trimesh.load_scene(_find_obj(engine_output)).geometry.values())
-    mesh = geometries[0] if len(geometries) == 1 else trimesh.util.concatenate(geometries)
-    low, high = mesh.bounds
+    orbit = Manifest.read(ingest_output).orbit
+    scene = trimesh.load_scene(find_obj(engine_output))
+    geometries = [geometry for geometry in scene.geometry.values() if isinstance(geometry, trimesh.Trimesh)]
+    if not geometries:
+        raise PipelineError(f"The OBJ under {engine_output} holds no mesh")
+    # concatenate is typed as returning any geometry, but a list of meshes gives a mesh.
+    mesh = geometries[0] if len(geometries) == 1 else cast(trimesh.Trimesh, trimesh.util.concatenate(geometries))
+    ground = trim_to_ground(mesh)
     if orbit is None:
+        low, high = mesh.bounds
         east, north = (low[0] + high[0]) / 2, (low[1] + high[1]) / 2
     else:
-        east, north = _read_georeference(engine_output).local_position(orbit.latitude, orbit.longitude)
-    mesh.apply_translation(-np.array([east, north, low[2]]))
+        east, north = read_georeference(engine_output).local_position(orbit.latitude, orbit.longitude)
+    mesh.apply_translation(-np.array([east, north, ground]))
     mesh.apply_transform(Z_UP_TO_Y_UP)
     glb_path.parent.mkdir(parents=True, exist_ok=True)
     trimesh.Scene(mesh).export(glb_path, file_type="glb")

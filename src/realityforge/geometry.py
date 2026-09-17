@@ -102,3 +102,4 @@ def utm_from_latlon(latitude: float, longitude: float, zone: int, northern: bool
     northing = xi + sum(a * np.sin(2 * j * xi) * np.cosh(2 * j * eta) for j, a in enumerate(alpha, 1))
     false_northing = 0.0 if northern else 10_000_000.0
     return float(500_000 + k0 * big_a * easting), float(false_northing + k0 * big_a * northing)
+

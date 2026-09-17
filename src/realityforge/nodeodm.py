@@ -18,12 +18,12 @@ from pyodm import Node
 from pyodm.exceptions import NodeConnectionError, OdmError, TaskFailedError
 from pyodm.types import TaskInfo
 
-from realityforge.engine import EngineError, ProgressCallback
-from realityforge.photos import read_photo
+from realityforge.engine import EngineError, ProgressCallback, ReconstructionRequest
 from realityforge.settings import ScanSettings
 
 START_NODE_COMMAND = "docker compose up -d"
 QUALITY_LEVELS = ("lowest", "low", "medium", "high", "ultra")
+MIN_FEATURE_QUALITY = "high"
 TASK_RECORD_FILENAME = "nodeodm_task.json"
 CONSOLE_OUTPUT_FILENAME = "nodeodm_output.txt"
 POLL_INTERVAL_SECONDS = 5.0
@@ -36,20 +36,23 @@ Clock = Callable[[], float]
 def task_options(settings: ScanSettings, boundary: dict[str, Any] | None) -> dict[str, Any]:
     """The NodeODM task options for a scan.
 
-    Mesh size and quality come from the scan settings; the quality level drives both feature
-    extraction and the point cloud. The rest is fixed: one texture material so the OBJ carries a
-    single texture, no orthophoto and no report since the pipeline needs neither, and only the
-    full 3D mesh, as the 2.5D mesh exists to serve the orthophoto. The boundary, when given, is
-    the GeoJSON ingest wrote, passed inline as the node expects it.
+    Mesh size and quality come from the scan settings. The quality level drives the point cloud;
+    feature extraction runs at the same level but never below high, the node's own default,
+    because lower feature levels let the camera solution drift (ADR 0001). The rest is fixed:
+    one texture material so the OBJ carries a single texture, no orthophoto and no report since
+    the pipeline needs neither, and only the full 3D mesh, as the 2.5D mesh exists to serve the
+    orthophoto. The boundary, when given, is the GeoJSON ingest wrote, passed inline as the
+    node expects it.
     """
     if settings.quality not in QUALITY_LEVELS:
         raise EngineError(
             f"Unknown quality '{settings.quality}' in scan settings: one of {', '.join(QUALITY_LEVELS)}"
         )
+    feature_quality = max(settings.quality, MIN_FEATURE_QUALITY, key=QUALITY_LEVELS.index)
     options: dict[str, Any] = {
         "mesh-size": settings.mesh_size,
         "texturing-single-material": True,
-        "feature-quality": settings.quality,
+        "feature-quality": feature_quality,
         "pc-quality": settings.quality,
         "skip-orthophoto": True,
         "skip-report": True,
@@ -122,17 +125,10 @@ class NodeODMEngine:
         self._heartbeat = heartbeat
         self._clock = clock
 
-    def reconstruct(
-        self,
-        photo_dir: Path,
-        boundary_path: Path | None,
-        settings: ScanSettings,
-        output_dir: Path,
-        progress: ProgressCallback,
-    ) -> Path:
-        boundary = None if boundary_path is None else json.loads(boundary_path.read_text())
-        options = task_options(settings, boundary)
-        photos = sorted(path for path in photo_dir.iterdir() if read_photo(path) is not None)
+    def reconstruct(self, request: ReconstructionRequest, output_dir: Path, progress: ProgressCallback) -> Path:
+        boundary = None if request.boundary_path is None else json.loads(request.boundary_path.read_text())
+        options = task_options(request.settings, boundary)
+        photos = request.photos
         node = self._reachable_node()
 
         upload = _TransferReporter(progress, f"uploading {len(photos)} photos to {self.url}")
@@ -141,7 +137,7 @@ class NodeODMEngine:
             task = node.create_task(
                 [str(photo) for photo in photos],
                 options,
-                name=photo_dir.name,
+                name=request.scan,
                 progress_callback=upload,
             )
         except OdmError as error:
