@@ -11,9 +11,9 @@ config_version=5
 [application]
 
 config/name="viewer"
+run/main_scene="uid://cymjaywq15k3x"
 config/features=PackedStringArray("4.6", "Forward Plus")
 config/icon="res://icon.svg"
-run/main_scene="uid://cymjaywq15k3x"
 
 [physics]
 

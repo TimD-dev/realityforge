@@ -8,12 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from realityforge.pipeline import run_pipeline
-from realityforge.settings import RepoSettings
+from realityforge.pipeline import RepoPaths, run_pipeline
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VIEWER_PROJECT = REPO_ROOT / "godot" / "viewer"
-CHECK_SCRIPT = Path(__file__).parent / "godot" / "check_viewer.gd"
+CHECK_SCRIPT = Path(__file__).parent / "fixtures" / "check_viewer.gd"
 WINDOWS_INSTALL_PATTERN = r"C:\Program Files\Godot*\Godot_v4*_console.exe"
 
 
@@ -29,7 +28,9 @@ def find_godot() -> str | None:
 
 
 GODOT = find_godot()
-pytestmark = pytest.mark.skipif(GODOT is None, reason="no Godot binary: set GODOT_BIN or put godot on PATH")
+pytestmark = pytest.mark.skipif(
+    GODOT is None, reason="no Godot binary: set GODOT_BIN or put godot on PATH"
+)
 
 
 def godot(project: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -60,9 +61,8 @@ def run_checks(project: Path, *glb_paths: str) -> None:
 
 
 @pytest.fixture
-def viewer_project(repo: RepoSettings) -> Path:
-    """A copy of the committed viewer project, with an empty assets folder and no import cache,
-    at the place the ``repo`` fixture exports to."""
+def viewer_project(repo: RepoPaths) -> Path:
+    """A copy of the viewer, with an empty assets folder and no import cache."""
 
     def skip_generated(directory: str, names: list[str]) -> set[str]:
         if Path(directory) == VIEWER_PROJECT / "assets":
@@ -74,14 +74,8 @@ def viewer_project(repo: RepoSettings) -> Path:
     return project
 
 
-def test_viewer_project_opens_and_its_main_scene_has_camera_light_and_environment(viewer_project: Path):
-    import_project(viewer_project)
-
-    run_checks(viewer_project)
-
-
-def test_exported_glb_imports_into_the_viewer_as_a_textured_mesh(
-    viewer_project: Path, repo: RepoSettings, fake_engine, write_photos
+def test_viewer_opens_and_imports_the_exported_textured_mesh(
+    viewer_project: Path, repo: RepoPaths, fake_engine, write_photos
 ):
     write_photos(repo.data_dir / "tower_001")
     run_pipeline("tower_001", repo, fake_engine)

@@ -2,17 +2,16 @@ import json
 import logging
 import shutil
 import struct
+from functools import partial
 from pathlib import Path
 
 import pytest
 import trimesh
+from conftest import FIXTURES, reconstruct_fixture
 from PIL import Image
 
-from conftest import FIXTURES
-
-from realityforge.engine import FakeEngine
+from realityforge.errors import PipelineError
 from realityforge.pipeline import STAGE_DONE_MARKER, run_pipeline
-from realityforge.stages import PipelineError
 
 
 def glb_json(path: Path) -> dict:
@@ -40,7 +39,12 @@ def test_work_folder_holds_one_subfolder_per_stage_with_its_output(repo, fake_en
     run_pipeline("tower_001", repo, fake_engine)
 
     work = repo.work_dir / "tower_001"
-    assert sorted(p.name for p in work.iterdir()) == ["export", "ingest", "postprocess", "reconstruct"]
+    assert sorted(p.name for p in work.iterdir()) == [
+        "export",
+        "ingest",
+        "postprocess",
+        "reconstruct",
+    ]
     manifest = json.loads((work / "ingest" / "manifest.json").read_text())
     assert manifest["photo_count"] == 4
     assert manifest["photos"] == ["phone.png", "photo_000.JPG", "photo_001.JPG", "photo_002.JPG"]
@@ -50,8 +54,7 @@ def test_work_folder_holds_one_subfolder_per_stage_with_its_output(repo, fake_en
     assert not (work / "ingest" / "boundary.geojson").exists()
     assert list((work / "reconstruct").glob("*.obj")) == [work / "reconstruct" / "box.obj"]
     assert (work / "postprocess" / "tower_001.glb").is_file()
-    record = json.loads((work / "export" / "export.json").read_text())
-    assert Path(record["exported_to"]) == repo.viewer_assets_dir / "tower_001.glb"
+    assert (work / "export" / STAGE_DONE_MARKER).is_file()
 
 
 def test_scan_without_readable_photos_fails_with_clear_message(repo, fake_engine):
@@ -114,7 +117,9 @@ def test_scan_settings_next_to_photos_reach_the_engine_with_defaults_for_absent_
 
     run_pipeline("tower_001", repo, fake_engine)
 
-    request = json.loads((repo.work_dir / "tower_001" / "reconstruct" / "fake_engine_request.json").read_text())
+    request = json.loads(
+        (repo.work_dir / "tower_001" / "reconstruct" / "fake_engine_request.json").read_text()
+    )
     assert request["settings"] == {
         "clip_fraction": 0.5,
         "clipping": True,
@@ -163,7 +168,9 @@ def test_reconstruct_hands_the_boundary_ingest_wrote_to_the_engine(repo, fake_en
     write_photos(repo.data_dir / "tower_001")
     work = repo.work_dir / "tower_001"
     prepare_ingest_output(work, {**ORBIT_MANIFEST, "boundary": "boundary.geojson"})
-    (work / "ingest" / "boundary.geojson").write_text('{"type": "FeatureCollection", "features": []}')
+    (work / "ingest" / "boundary.geojson").write_text(
+        '{"type": "FeatureCollection", "features": []}'
+    )
 
     run_pipeline("tower_001", repo, fake_engine)
 
@@ -194,15 +201,21 @@ def write_curtained_fixture(fixture_dir: Path) -> None:
     lines = ["mtllib box.mtl", "usemtl box"]
     lines += [f"v {x} {y} {z}" for x, y, z in vertices]
     lines += ["vt 0 0", "vt 1 0", "vt 1 1", "vt 0 1"]
-    lines += [f"f {a}/{(a - 1) % 4 + 1} {b}/{(b - 1) % 4 + 1} {c}/{(c - 1) % 4 + 1}" for a, b, c in faces]
+    lines += [
+        f"f {a}/{(a - 1) % 4 + 1} {b}/{(b - 1) % 4 + 1} {c}/{(c - 1) % 4 + 1}" for a, b, c in faces
+    ]
     (fixture_dir / "curtained.obj").write_text("\n".join(lines) + "\n")
 
 
-def test_postprocess_drops_the_curtain_and_stands_the_ground_at_the_origin(repo, write_photos, tmp_path):
+def test_postprocess_drops_the_curtain_and_stands_the_ground_at_the_origin(
+    repo, write_photos, tmp_path
+):
     write_photos(repo.data_dir / "tower_001")
     write_curtained_fixture(tmp_path / "curtained_engine")
 
-    exported = run_pipeline("tower_001", repo, FakeEngine(tmp_path / "curtained_engine"))
+    exported = run_pipeline(
+        "tower_001", repo, partial(reconstruct_fixture, tmp_path / "curtained_engine")
+    )
 
     mesh = trimesh.load_mesh(exported)
     low, high = mesh.bounds

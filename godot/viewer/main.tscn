@@ -1,6 +1,7 @@
-[gd_scene load_steps=5 format=3 uid="uid://cymjaywq15k3x"]
+[gd_scene format=3 uid="uid://cymjaywq15k3x"]
 
 [ext_resource type="Script" uid="uid://dadv1a1x8ccsl" path="res://free_fly_camera.gd" id="1_camera"]
+[ext_resource type="PackedScene" uid="uid://cn0gdsssghrsk" path="res://assets/tower_001.glb" id="2_0xm2m"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_horizon_color = Color(0.66, 0.67, 0.68, 1)
@@ -17,15 +18,18 @@ ambient_light_source = 3
 reflected_light_source = 2
 tonemap_mode = 2
 
-[node name="Viewer" type="Node3D"]
+[node name="Viewer" type="Node3D" unique_id=274734882]
 
-[node name="Camera" type="Camera3D" parent="."]
+[node name="Camera" type="Camera3D" parent="." unique_id=2134424115]
 transform = Transform3D(1, 0, 0, 0, 0.9659258, 0.25881904, 0, -0.25881904, 0.9659258, 0, 3, 8)
 script = ExtResource("1_camera")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=95954629]
 transform = Transform3D(0.81915206, -0.46984634, 0.32898995, 0, 0.57357645, 0.81915206, -0.57357645, -0.6710101, 0.46984634, 0, 10, 0)
 shadow_enabled = true
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=850484701]
 environment = SubResource("Environment_default")
+
+[node name="tower_001" parent="." unique_id=1714344620 instance=ExtResource("2_0xm2m")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9.290012, 0, -14.900155)

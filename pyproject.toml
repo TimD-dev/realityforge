@@ -1,11 +1,6 @@
 [project]
 name = "realityforge"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
-authors = [
-    { name = "Tim Pascal Debus", email = "timdebus03@gmail.com" }
-]
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.4.6",
@@ -14,14 +9,22 @@ dependencies = [
     "trimesh>=5.1.0",
 ]
 
-[project.scripts]
-realityforge = "realityforge.main:main"
-
-[build-system]
-requires = ["uv_build>=0.12.13,<0.13.0"]
-build-backend = "uv_build"
-
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
+    "ruff>=0.17.7",
+    "ty>=1.4.0",
 ]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

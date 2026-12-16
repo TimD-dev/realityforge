@@ -1,6 +1,6 @@
 import pytest
 
-from realityforge.ground import ground_level
+from realityforge.mesh import ground_level
 
 
 def test_ground_level_is_the_band_holding_the_most_footprint():

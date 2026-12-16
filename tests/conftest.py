@@ -1,15 +1,18 @@
+import json
 import os
 import shutil
+from collections.abc import Callable
+from dataclasses import asdict
+from functools import partial
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from realityforge.engine import FakeEngine
 from realityforge.geometry import LocalPlane
-from realityforge.settings import RepoSettings
+from realityforge.nodeodm import ProgressCallback, Reconstruct, ReconstructionRequest
+from realityforge.pipeline import RepoPaths
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TOWER_SCAN = Path(__file__).parents[1] / "data" / "tower_001"
@@ -32,18 +35,27 @@ def write_photos() -> WritePhotos:
 
 
 @pytest.fixture
-def repo(tmp_path: Path) -> RepoSettings:
-    """Repo settings pointing every directory at a temporary folder."""
-    return RepoSettings(
-        data_dir=tmp_path / "data",
-        work_dir=tmp_path / "work",
-        viewer_assets_dir=tmp_path / "godot" / "viewer" / "assets",
-    )
+def repo(tmp_path: Path) -> RepoPaths:
+    return RepoPaths(tmp_path)
+
+
+def reconstruct_fixture(
+    fixture_dir: Path, request: ReconstructionRequest, output_dir: Path, progress: ProgressCallback
+) -> Path:
+    shutil.copytree(fixture_dir, output_dir, dirs_exist_ok=True)
+    record = {
+        "photos": [photo.name for photo in request.photos],
+        "boundary_path": None if request.boundary_path is None else str(request.boundary_path),
+        "settings": asdict(request.settings),
+    }
+    (output_dir / "fake_engine_request.json").write_text(json.dumps(record))
+    progress(1.0, "fake reconstruction complete")
+    return output_dir
 
 
 @pytest.fixture
-def fake_engine() -> FakeEngine:
-    return FakeEngine(FIXTURES / "fake_engine")
+def fake_engine() -> Reconstruct:
+    return partial(reconstruct_fixture, FIXTURES / "fake_engine")
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -51,7 +63,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--nodeodm",
         action="store_true",
         default=False,
-        help="Run the NodeODM integration test against the node named in the repo settings.",
+        help="Run the NodeODM integration test against the local node.",
     )
 
 
@@ -63,7 +75,7 @@ def tower_photos() -> list[Path]:
     return photos
 
 
-def link_tower_photos(repo: RepoSettings, photos: list[Path]) -> Path:
+def link_tower_photos(repo: RepoPaths, photos: list[Path]) -> Path:
     """Make ``photos`` the scan tower_001 in the temporary data folder and return the scan folder.
 
     The photos are hard-linked where possible, since each is 14 MB, and copied otherwise.
@@ -79,7 +91,7 @@ def link_tower_photos(repo: RepoSettings, photos: list[Path]) -> Path:
 
 
 @pytest.fixture
-def tower_scan(repo: RepoSettings) -> Path:
+def tower_scan(repo: RepoPaths) -> Path:
     """A scan folder of a few real tower photos spread around the whole orbit."""
     return link_tower_photos(repo, tower_photos()[::TOWER_SAMPLE_STEP])
 

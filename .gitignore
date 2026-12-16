@@ -7,13 +7,15 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 dist/
 *.egg-info/
 
 # Godot import cache, and the viewer's assets folder that receives pipeline output
-godot/viewer/.godot/
-godot/viewer/assets/*
-!godot/viewer/assets/.gitkeep
+/godot/viewer/.godot/
+/godot/viewer/android/
+/godot/viewer/assets/
 
 # Editors and OS
 .vscode/

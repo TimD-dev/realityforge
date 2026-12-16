@@ -15,7 +15,9 @@ def test_z_up_to_y_up_maps_a_known_point():
 
 def circle_points(centre, radius, start_deg, end_deg, count):
     angles = np.radians(np.linspace(start_deg, end_deg, count, endpoint=False))
-    return np.column_stack([centre[0] + radius * np.cos(angles), centre[1] + radius * np.sin(angles)])
+    return np.column_stack(
+        [centre[0] + radius * np.cos(angles), centre[1] + radius * np.sin(angles)]
+    )
 
 
 def test_circle_fit_recovers_centre_and_radius_from_points_on_a_circle():
@@ -79,4 +81,3 @@ def test_utm_adds_the_false_northing_in_the_southern_hemisphere():
 
     assert easting == pytest.approx(334368.63, abs=0.01)
     assert northing == pytest.approx(6250948.35, abs=0.01)
-

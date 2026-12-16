@@ -3,11 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from realityforge.pipeline import STAGE_DONE_MARKER, STAGES, run_pipeline, stage_status
-from realityforge.stages import PipelineError
+from realityforge.errors import PipelineError
+from realityforge.pipeline import STAGE_DONE_MARKER, STAGES, run_pipeline
 
 
-def test_every_stage_folder_holds_a_completion_marker_after_a_clean_run(repo, fake_engine, write_photos):
+def test_every_stage_folder_holds_a_completion_marker_after_a_clean_run(
+    repo, fake_engine, write_photos
+):
     write_photos(repo.data_dir / "tower_001")
 
     run_pipeline("tower_001", repo, fake_engine)
@@ -49,7 +51,9 @@ def test_second_run_of_a_complete_scan_skips_every_stage_and_reports_it(
     ]
 
 
-def test_stage_folder_without_its_marker_is_pending_and_rerun_from_scratch(repo, fake_engine, write_photos):
+def test_stage_folder_without_its_marker_is_pending_and_rerun_from_scratch(
+    repo, fake_engine, write_photos
+):
     write_photos(repo.data_dir / "tower_001")
     run_pipeline("tower_001", repo, fake_engine)
     work = repo.work_dir / "tower_001"
@@ -79,7 +83,9 @@ def test_rerun_from_postprocess_discards_postprocess_and_export_and_keeps_earlie
     assert (repo.viewer_assets_dir / "tower_001.glb").is_file()
 
 
-def test_rerun_from_an_unknown_stage_fails_listing_the_valid_stage_names(repo, fake_engine, write_photos):
+def test_rerun_from_an_unknown_stage_fails_listing_the_valid_stage_names(
+    repo, fake_engine, write_photos
+):
     write_photos(repo.data_dir / "tower_001")
 
     with pytest.raises(PipelineError) as raised:
@@ -91,20 +97,6 @@ def test_rerun_from_an_unknown_stage_fails_listing_the_valid_stage_names(repo, f
     assert not (repo.work_dir / "tower_001").exists()
 
 
-def test_status_lists_the_stages_in_order_as_done_or_pending(repo, fake_engine, write_photos):
-    write_photos(repo.data_dir / "tower_001")
-    assert stage_status("tower_001", repo) == [
-        ("ingest", "pending"),
-        ("reconstruct", "pending"),
-        ("postprocess", "pending"),
-        ("export", "pending"),
-    ]
-    run_pipeline("tower_001", repo, fake_engine)
-    (repo.work_dir / "tower_001" / "postprocess" / STAGE_DONE_MARKER).unlink()
-
-    assert stage_status("tower_001", repo) == [
-        ("ingest", "done"),
-        ("reconstruct", "done"),
-        ("postprocess", "pending"),
-        ("export", "done"),
-    ]
+def test_rerun_rejects_a_path_in_place_of_a_scan_name(repo):
+    with pytest.raises(PipelineError, match="Expected a scan folder name"):
+        run_pipeline("../data/tower_001", repo, from_stage="ingest")

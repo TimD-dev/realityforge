@@ -20,7 +20,9 @@ def warnings_logged(caplog) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
 
 
-def test_ingest_fits_the_orbit_and_writes_a_boundary_at_the_clip_fraction(repo, tower_scan, fake_engine):
+def test_ingest_fits_the_orbit_and_writes_a_boundary_at_the_clip_fraction(
+    repo, tower_scan, fake_engine
+):
     (tower_scan / "scan.toml").write_text("clip_fraction = 0.25\n")
     photo_count = len(list(tower_scan.glob("*.JPG")))
 
@@ -32,6 +34,7 @@ def test_ingest_fits_the_orbit_and_writes_a_boundary_at_the_clip_fraction(repo, 
     orbit = manifest["orbit"]
     assert 10.0 < orbit["radius"] < 200.0
     assert manifest["boundary"] == "boundary.geojson"
+    assert boundary is not None
     assert boundary_radii(boundary, orbit["latitude"], orbit["longitude"]) == pytest.approx(
         orbit["radius"] * 0.25, abs=0.01
     )
@@ -52,7 +55,9 @@ def test_clipping_disabled_keeps_the_orbit_but_writes_no_boundary_and_warns(
     assert warnings_logged(caplog) == [
         "Scan 'tower_001': clipping disabled in scan settings, clipping skipped"
     ]
-    request = json.loads((repo.work_dir / "tower_001" / "reconstruct" / "fake_engine_request.json").read_text())
+    request = json.loads(
+        (repo.work_dir / "tower_001" / "reconstruct" / "fake_engine_request.json").read_text()
+    )
     assert request["boundary_path"] is None
 
 

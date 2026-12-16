@@ -77,7 +77,9 @@ class LocalPlane:
         return latitude, longitude
 
 
-def utm_from_latlon(latitude: float, longitude: float, zone: int, northern: bool) -> tuple[float, float]:
+def utm_from_latlon(
+    latitude: float, longitude: float, zone: int, northern: bool
+) -> tuple[float, float]:
     """WGS84 UTM easting and northing of a point, in the given zone and hemisphere.
 
     Krüger series to third order in the third flattening, which is accurate to well under a
@@ -98,8 +100,11 @@ def utm_from_latlon(latitude: float, longitude: float, zone: int, northern: bool
     t = np.sinh(np.arctanh(np.sin(phi)) - two_sqrt_n * np.arctanh(two_sqrt_n * np.sin(phi)))
     xi = np.arctan2(t, np.cos(delta_lambda))
     eta = np.arctanh(np.sin(delta_lambda) / np.sqrt(1 + t**2))
-    easting = eta + sum(a * np.cos(2 * j * xi) * np.sinh(2 * j * eta) for j, a in enumerate(alpha, 1))
-    northing = xi + sum(a * np.sin(2 * j * xi) * np.cosh(2 * j * eta) for j, a in enumerate(alpha, 1))
+    easting = eta + sum(
+        a * np.cos(2 * j * xi) * np.sinh(2 * j * eta) for j, a in enumerate(alpha, 1)
+    )
+    northing = xi + sum(
+        a * np.sin(2 * j * xi) * np.cosh(2 * j * eta) for j, a in enumerate(alpha, 1)
+    )
     false_northing = 0.0 if northern else 10_000_000.0
     return float(500_000 + k0 * big_a * easting), float(false_northing + k0 * big_a * northing)
-

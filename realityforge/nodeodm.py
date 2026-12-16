@@ -1,27 +1,24 @@
-"""The NodeODM engine: reconstruction on a NodeODM node, driven through pyodm.
-
-A run has three phases, each reported through the progress callback: the photos are uploaded,
-the node processes the task while this side polls it, and the results are downloaded into the
-output folder. The whole engine output is kept, so the textured OBJ sits under
-``odm_texturing`` next to the georeferencing offset file and the rest of the task output.
-"""
+"""Run reconstruction on the local NodeODM node and download its output."""
 
 from __future__ import annotations
 
 import contextlib
 import json
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from pyodm import Node
 from pyodm.exceptions import NodeConnectionError, OdmError, TaskFailedError
 from pyodm.types import TaskInfo
 
-from realityforge.engine import EngineError, ProgressCallback, ReconstructionRequest
-from realityforge.settings import ScanSettings
+from realityforge.errors import PipelineError
+from realityforge.scan import ScanSettings
 
 START_NODE_COMMAND = "docker compose up -d"
+NODEODM_URL = "http://localhost:3000"
 QUALITY_LEVELS = ("lowest", "low", "medium", "high", "ultra")
 MIN_FEATURE_QUALITY = "high"
 TASK_RECORD_FILENAME = "nodeodm_task.json"
@@ -31,19 +28,26 @@ POLL_INTERVAL_SECONDS = 5.0
 TRANSFER_REPORT_STEP = 10.0
 
 Clock = Callable[[], float]
+ProgressCallback = Callable[[float, str], None]
+
+
+class EngineError(PipelineError):
+    """NodeODM could not complete reconstruction."""
+
+
+@dataclass(frozen=True)
+class ReconstructionRequest:
+    scan: str
+    photos: tuple[Path, ...]
+    boundary_path: Path | None
+    settings: ScanSettings
+
+
+Reconstruct = Callable[[ReconstructionRequest, Path, ProgressCallback], Path]
 
 
 def task_options(settings: ScanSettings, boundary: dict[str, Any] | None) -> dict[str, Any]:
-    """The NodeODM task options for a scan.
-
-    Mesh size and quality come from the scan settings. The quality level drives the point cloud;
-    feature extraction runs at the same level but never below high, the node's own default,
-    because lower feature levels let the camera solution drift (ADR 0001). The rest is fixed:
-    one texture material so the OBJ carries a single texture, no orthophoto and no report since
-    the pipeline needs neither, and only the full 3D mesh, as the 2.5D mesh exists to serve the
-    orthophoto. The boundary, when given, is the GeoJSON ingest wrote, passed inline as the
-    node expects it.
-    """
+    """Request a textured 3D mesh and keep feature quality high to avoid drift (ADR 0001)."""
     if settings.quality not in QUALITY_LEVELS:
         raise EngineError(
             f"Unknown quality '{settings.quality}' in scan settings: one of {', '.join(QUALITY_LEVELS)}"
@@ -106,32 +110,30 @@ class _ProcessingReporter:
 
 
 class NodeODMEngine:
-    """Reconstructs on the NodeODM node at ``url``.
-
-    ``connect`` turns the URL into a pyodm node and exists so tests can hand in a fake; ``clock``
-    and ``heartbeat`` govern how often unchanged processing status is repeated.
-    """
+    """Reconstructs on the local NodeODM node."""
 
     def __init__(
         self,
-        url: str,
         *,
         connect: Callable[[str], Any] = Node.from_url,
         heartbeat: float = 60.0,
         clock: Clock = time.monotonic,
     ) -> None:
-        self.url = url
         self._connect = connect
         self._heartbeat = heartbeat
         self._clock = clock
 
-    def reconstruct(self, request: ReconstructionRequest, output_dir: Path, progress: ProgressCallback) -> Path:
-        boundary = None if request.boundary_path is None else json.loads(request.boundary_path.read_text())
+    def reconstruct(
+        self, request: ReconstructionRequest, output_dir: Path, progress: ProgressCallback
+    ) -> Path:
+        boundary = (
+            None if request.boundary_path is None else json.loads(request.boundary_path.read_text())
+        )
         options = task_options(request.settings, boundary)
         photos = request.photos
         node = self._reachable_node()
 
-        upload = _TransferReporter(progress, f"uploading {len(photos)} photos to {self.url}")
+        upload = _TransferReporter(progress, f"uploading {len(photos)} photos to {NODEODM_URL}")
         upload(0.0)
         try:
             task = node.create_task(
@@ -141,7 +143,9 @@ class NodeODMEngine:
                 progress_callback=upload,
             )
         except OdmError as error:
-            raise EngineError(f"Uploading the photos to NodeODM at {self.url} failed: {error}") from error
+            raise EngineError(
+                f"Uploading the photos to NodeODM at {NODEODM_URL} failed: {error}"
+            ) from error
         self._write_task_record(output_dir, task.uuid, len(photos), options)
 
         try:
@@ -156,31 +160,47 @@ class NodeODMEngine:
         except TaskFailedError as error:
             raise self._failed_task_error(task, output_dir) from error
         except OdmError as error:
-            raise EngineError(f"Lost contact with NodeODM at {self.url} while waiting for the task: {error}") from error
+            raise EngineError(
+                f"Lost contact with NodeODM at {NODEODM_URL} while waiting for the task: {error}"
+            ) from error
 
         try:
-            task.download_assets(str(output_dir), progress_callback=_TransferReporter(progress, "downloading results"))
+            task.download_assets(
+                str(output_dir),
+                progress_callback=_TransferReporter(progress, "downloading results"),
+            )
         except OdmError as error:
-            raise EngineError(f"Downloading the results from NodeODM at {self.url} failed: {error}") from error
+            raise EngineError(
+                f"Downloading the results from NodeODM at {NODEODM_URL} failed: {error}"
+            ) from error
         return output_dir
 
     def _reachable_node(self) -> Any:
         """The node at the URL, checked with one request so an absent node fails before any upload."""
-        node = self._connect(self.url)
+        node = self._connect(NODEODM_URL)
         try:
             node.info()
         except NodeConnectionError as error:
             raise EngineError(
-                f"NodeODM is not reachable at {self.url} ({error}).\n"
+                f"NodeODM is not reachable at {NODEODM_URL} ({error}).\n"
                 f"Start it from the repo root with: {START_NODE_COMMAND}"
             ) from error
         except OdmError as error:
-            raise EngineError(f"NodeODM at {self.url} did not answer as expected: {error}") from error
+            raise EngineError(
+                f"NodeODM at {NODEODM_URL} did not answer as expected: {error}"
+            ) from error
         return node
 
-    def _write_task_record(self, output_dir: Path, task_uuid: str, photo_count: int, options: dict[str, Any]) -> None:
+    def _write_task_record(
+        self, output_dir: Path, task_uuid: str, photo_count: int, options: dict[str, Any]
+    ) -> None:
         """Record which task on which node holds this reconstruction, with the options submitted."""
-        record = {"node_url": self.url, "task_uuid": task_uuid, "photo_count": photo_count, "options": options}
+        record = {
+            "node_url": NODEODM_URL,
+            "task_uuid": task_uuid,
+            "photo_count": photo_count,
+            "options": options,
+        }
         output_dir.mkdir(parents=True, exist_ok=True)
         (output_dir / TASK_RECORD_FILENAME).write_text(json.dumps(record, indent=2))
 
@@ -195,9 +215,11 @@ class NodeODMEngine:
             console = task.output()
         except OdmError as error:
             return EngineError(
-                f"NodeODM task {task.uuid} failed and the node at {self.url} could not be asked why: {error}"
+                f"NodeODM task {task.uuid} failed and the node at {NODEODM_URL} could not be asked why: {error}"
             )
         log_path = output_dir / CONSOLE_OUTPUT_FILENAME
         log_path.write_text("".join(f"{line}\n" for line in console))
         reason = info.last_error or f"task status {info.status.name.lower()}"
-        return EngineError(f"NodeODM task failed: {reason}. The node's console output is in {log_path}")
+        return EngineError(
+            f"NodeODM task failed: {reason}. The node's console output is in {log_path}"
+        )

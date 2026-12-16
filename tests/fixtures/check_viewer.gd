@@ -2,7 +2,7 @@ extends SceneTree
 ## Headless checks for the viewer Godot project.
 ##
 ## Run from a project folder that has already been imported:
-##   godot --headless --path godot/viewer -s tests/godot/check_viewer.gd [-- res://assets/x.glb ...]
+##   godot --headless --path godot/viewer -s tests/fixtures/check_viewer.gd [-- res://assets/x.glb ...]
 ## Every user argument names a GLB that must have imported as a textured scene.
 ## Prints one FAIL line per unmet expectation and exits non-zero if there were any.
 

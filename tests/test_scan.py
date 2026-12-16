@@ -1,14 +1,18 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
-
 from conftest import boundary_radii
+
 from realityforge.geometry import LocalPlane
-from realityforge.orbit import Orbit, boundary_geojson, fit_orbit
+from realityforge.scan import Orbit, boundary_geojson, fit_orbit, load_scan_settings
 
 TOWER_PLANE = LocalPlane(latitude=50.5, longitude=8.6)
 
 
-def camera_positions(radius: float, start_deg: float, end_deg: float, count: int) -> list[tuple[float, float]]:
+def camera_positions(
+    radius: float, start_deg: float, end_deg: float, count: int
+) -> list[tuple[float, float]]:
     """Latitude/longitude pairs on a circle of ``radius`` metres around the tower."""
     angles = np.radians(np.linspace(start_deg, end_deg, count, endpoint=False))
     latitude, longitude = TOWER_PLANE.unproject(radius * np.cos(angles), radius * np.sin(angles))
@@ -37,3 +41,23 @@ def test_boundary_is_a_wgs84_polygon_around_the_centre_with_the_clipped_radius()
     longitudes, latitudes = zip(*ring)
     assert (min(longitudes), max(longitudes)) == pytest.approx((8.5997, 8.6003), abs=1e-4)
     assert (min(latitudes), max(latitudes)) == pytest.approx((50.4998, 50.5002), abs=1e-4)
+
+
+def test_missing_scan_settings_file_falls_back_to_defaults(tmp_path: Path):
+    settings = load_scan_settings(tmp_path)
+
+    assert settings.clip_fraction == 0.5
+    assert settings.clipping is True
+    assert settings.mesh_size == 200_000
+    assert settings.quality == "medium"
+
+
+def test_scan_settings_file_overrides_only_the_fields_it_names(tmp_path: Path):
+    (tmp_path / "scan.toml").write_text('clip_fraction = 0.7\nquality = "high"\n')
+
+    settings = load_scan_settings(tmp_path)
+
+    assert settings.clip_fraction == 0.7
+    assert settings.quality == "high"
+    assert settings.clipping is True
+    assert settings.mesh_size == 200_000

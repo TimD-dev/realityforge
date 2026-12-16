@@ -2,22 +2,23 @@
 
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import pytest
 from conftest import FIXTURES
 from pyodm.exceptions import NodeConnectionError, TaskFailedError
 from pyodm.types import TaskInfo, TaskStatus
 
-from realityforge.engine import EngineError, ReconstructionRequest
 from realityforge.nodeodm import (
     START_NODE_COMMAND,
     TASK_RECORD_FILENAME,
+    EngineError,
     NodeODMEngine,
+    ReconstructionRequest,
     task_options,
 )
-from realityforge.settings import ScanSettings
+from realityforge.scan import ScanSettings
 
 NODE_URL = "http://localhost:3000"
 
@@ -52,9 +53,12 @@ class FakeTask:
         self.after_update: Callable[[], None] = lambda: None
         """Called after each status update reaches the engine; tests use it to advance the clock."""
 
-    def wait_for_completion(self, status_callback=None, interval=3, **_) -> None:
+    def wait_for_completion(
+        self, status_callback: Callable[[TaskInfo], None] | None = None, interval=3, **_
+    ) -> None:
         for update in self.updates:
-            status_callback(update)
+            if status_callback is not None:
+                status_callback(update)
             self.after_update()
         if self.interrupt:
             raise KeyboardInterrupt
@@ -71,10 +75,13 @@ class FakeTask:
         self.canceled = True
         return True
 
-    def download_assets(self, destination: str, progress_callback=None, **_) -> str:
+    def download_assets(
+        self, destination: str, progress_callback: Callable[[float], None] | None = None, **_
+    ) -> str:
         shutil.copytree(FIXTURES / "fake_engine", destination, dirs_exist_ok=True)
-        for percent in (25.0, 50.0, 75.0, 100.0):
-            progress_callback(percent)
+        if progress_callback is not None:
+            for percent in (25.0, 50.0, 75.0, 100.0):
+                progress_callback(percent)
         self.downloaded_to = Path(destination)
         return destination
 
@@ -91,7 +98,8 @@ class FakeNode:
     ) -> None:
         self.reachable = reachable
         self.task = FakeTask(
-            updates or [task_info(TaskStatus.RUNNING, 50.0), task_info(TaskStatus.COMPLETED, 100.0)],
+            updates
+            or [task_info(TaskStatus.RUNNING, 50.0), task_info(TaskStatus.COMPLETED, 100.0)],
             output or [],
             interrupt,
         )
@@ -102,12 +110,20 @@ class FakeNode:
             raise NodeConnectionError("connection refused")
         return {"version": "2.2.1"}
 
-    def create_task(self, files, options=None, name=None, progress_callback=None, **_) -> FakeTask:
+    def create_task(
+        self,
+        files,
+        options=None,
+        name=None,
+        progress_callback: Callable[[float], None] | None = None,
+        **_,
+    ) -> FakeTask:
         if not self.reachable:
             raise NodeConnectionError("connection refused")
         self.request = {"files": list(files), "options": dict(options or {}), "name": name}
-        for index, _file in enumerate(files, 1):
-            progress_callback(100.0 * index / len(files))
+        if progress_callback is not None:
+            for index, _file in enumerate(files, 1):
+                progress_callback(100.0 * index / len(files))
         return self.task
 
 
@@ -136,7 +152,9 @@ def output_dir(tmp_path: Path) -> Path:
     return out
 
 
-def request(scan_dir: Path, boundary: Path | None = None, settings: ScanSettings | None = None) -> ReconstructionRequest:
+def request(
+    scan_dir: Path, boundary: Path | None = None, settings: ScanSettings | None = None
+) -> ReconstructionRequest:
     """The request stages.reconstruct would build for ``scan_dir``: its photos in name order."""
     return ReconstructionRequest(
         scan=scan_dir.name,
@@ -146,10 +164,10 @@ def request(scan_dir: Path, boundary: Path | None = None, settings: ScanSettings
     )
 
 
-def make_engine(node: FakeNode, clock: FakeClock | None = None, heartbeat: float = 60.0) -> NodeODMEngine:
-    return NodeODMEngine(
-        NODE_URL, connect=lambda url: node, clock=clock or FakeClock(), heartbeat=heartbeat
-    )
+def make_engine(
+    node: FakeNode, clock: FakeClock | None = None, heartbeat: float = 60.0
+) -> NodeODMEngine:
+    return NodeODMEngine(connect=lambda url: node, clock=clock or FakeClock(), heartbeat=heartbeat)
 
 
 def test_task_options_come_from_the_scan_settings_with_the_fixed_flags():
@@ -195,12 +213,16 @@ def test_unknown_quality_is_rejected_naming_the_valid_levels():
         task_options(ScanSettings(quality="best"), boundary=None)
 
 
-def test_unreachable_node_fails_before_uploading_and_names_the_compose_command(scan_dir, output_dir):
+def test_unreachable_node_fails_before_uploading_and_names_the_compose_command(
+    scan_dir, output_dir
+):
     node = FakeNode(reachable=False)
     progress = []
 
     with pytest.raises(EngineError) as raised:
-        make_engine(node).reconstruct(request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: progress.append(m))
+        make_engine(node).reconstruct(
+            request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: progress.append(m)
+        )
 
     message = str(raised.value)
     assert f"NodeODM is not reachable at {NODE_URL}" in message
@@ -209,19 +231,30 @@ def test_unreachable_node_fails_before_uploading_and_names_the_compose_command(s
     assert progress == []
 
 
-def test_reconstruct_uploads_the_photos_submits_the_options_and_downloads_the_output(scan_dir, output_dir):
+def test_reconstruct_uploads_the_photos_submits_the_options_and_downloads_the_output(
+    scan_dir, output_dir
+):
     node = FakeNode()
     boundary = scan_dir.parent.parent / "work" / "tower_001" / "ingest" / "boundary.geojson"
     boundary.parent.mkdir(parents=True)
     boundary.write_text(json.dumps({"type": "FeatureCollection", "features": []}, indent=2))
 
-    result = make_engine(node).reconstruct(request(scan_dir, boundary, ScanSettings(mesh_size=80_000, quality="low")), output_dir, lambda f, m: None
+    result = make_engine(node).reconstruct(
+        request(scan_dir, boundary, ScanSettings(mesh_size=80_000, quality="low")),
+        output_dir,
+        lambda f, m: None,
     )
 
     assert result == output_dir
-    assert node.request["name"] == "tower_001"
-    assert [Path(f).name for f in node.request["files"]] == ["photo_000.JPG", "photo_001.JPG", "photo_002.JPG"]
-    assert node.request["options"] == {
+    submission = node.request
+    assert submission is not None
+    assert submission["name"] == "tower_001"
+    assert [Path(f).name for f in submission["files"]] == [
+        "photo_000.JPG",
+        "photo_001.JPG",
+        "photo_002.JPG",
+    ]
+    assert submission["options"] == {
         "mesh-size": 80_000,
         "texturing-single-material": True,
         "feature-quality": "high",
@@ -239,16 +272,20 @@ def test_reconstruct_uploads_the_photos_submits_the_options_and_downloads_the_ou
         "node_url": NODE_URL,
         "task_uuid": "task-1",
         "photo_count": 3,
-        "options": node.request["options"],
+        "options": submission["options"],
     }
 
 
 def test_without_a_boundary_no_boundary_option_is_submitted(scan_dir, output_dir):
     node = FakeNode()
 
-    make_engine(node).reconstruct(request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None)
+    make_engine(node).reconstruct(
+        request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None
+    )
 
-    assert "boundary" not in node.request["options"]
+    submission = node.request
+    assert submission is not None
+    assert "boundary" not in submission["options"]
 
 
 def test_progress_is_reported_through_upload_processing_and_download(scan_dir, output_dir):
@@ -264,7 +301,10 @@ def test_progress_is_reported_through_upload_processing_and_download(scan_dir, o
     )
     reports: list[tuple[float, str]] = []
 
-    make_engine(node, clock).reconstruct(request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: reports.append((round(f, 2), m))
+    make_engine(node, clock).reconstruct(
+        request(scan_dir, None, ScanSettings()),
+        output_dir,
+        lambda f, m: reports.append((round(f, 2), m)),
     )
 
     assert reports == [
@@ -283,14 +323,19 @@ def test_progress_is_reported_through_upload_processing_and_download(scan_dir, o
     ]
 
 
-def test_unchanged_progress_is_repeated_once_the_heartbeat_interval_has_passed(scan_dir, output_dir):
+def test_unchanged_progress_is_repeated_once_the_heartbeat_interval_has_passed(
+    scan_dir, output_dir
+):
     clock = FakeClock()
-    updates = [task_info(TaskStatus.RUNNING, 30.0) for _ in range(4)] + [task_info(TaskStatus.COMPLETED, 100.0)]
+    updates = [task_info(TaskStatus.RUNNING, 30.0) for _ in range(4)] + [
+        task_info(TaskStatus.COMPLETED, 100.0)
+    ]
     node = FakeNode(updates=updates)
     node.task.after_update = lambda: setattr(clock, "now", clock.now + 25.0)
     reports: list[str] = []
 
-    make_engine(node, clock, heartbeat=60.0).reconstruct(request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: reports.append(m)
+    make_engine(node, clock, heartbeat=60.0).reconstruct(
+        request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: reports.append(m)
     )
 
     assert [m for m in reports if "on the node" in m] == [
@@ -302,12 +347,17 @@ def test_unchanged_progress_is_repeated_once_the_heartbeat_interval_has_passed(s
 
 def test_failed_task_raises_with_the_node_error_and_saves_the_console_output(scan_dir, output_dir):
     node = FakeNode(
-        updates=[task_info(TaskStatus.RUNNING, 10.0), task_info(TaskStatus.FAILED, 10.0, "Process exited with code 1")],
+        updates=[
+            task_info(TaskStatus.RUNNING, 10.0),
+            task_info(TaskStatus.FAILED, 10.0, "Process exited with code 1"),
+        ],
         output=["[INFO] running opensfm", "[ERROR] not enough matches"],
     )
 
     with pytest.raises(EngineError) as raised:
-        make_engine(node).reconstruct(request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None)
+        make_engine(node).reconstruct(
+            request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None
+        )
 
     log = output_dir / "nodeodm_output.txt"
     assert str(raised.value) == (
@@ -317,10 +367,14 @@ def test_failed_task_raises_with_the_node_error_and_saves_the_console_output(sca
 
 
 def test_cancelled_task_without_an_error_message_reports_its_status(scan_dir, output_dir):
-    node = FakeNode(updates=[task_info(TaskStatus.RUNNING, 10.0), task_info(TaskStatus.CANCELED, 10.0)])
+    node = FakeNode(
+        updates=[task_info(TaskStatus.RUNNING, 10.0), task_info(TaskStatus.CANCELED, 10.0)]
+    )
 
     with pytest.raises(EngineError, match="NodeODM task failed: task status canceled"):
-        make_engine(node).reconstruct(request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None)
+        make_engine(node).reconstruct(
+            request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None
+        )
 
 
 def failing_output(line=0):
@@ -331,8 +385,13 @@ def test_failed_task_whose_node_stops_answering_still_raises_an_engine_error(sca
     node = FakeNode(updates=[task_info(TaskStatus.FAILED, 10.0, "Process exited with code 1")])
     node.task.output = failing_output
 
-    with pytest.raises(EngineError, match="task task-1 failed and the node .* could not be asked why: connection reset"):
-        make_engine(node).reconstruct(request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None)
+    with pytest.raises(
+        EngineError,
+        match="task task-1 failed and the node .* could not be asked why: connection reset",
+    ):
+        make_engine(node).reconstruct(
+            request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None
+        )
 
     assert not (output_dir / "nodeodm_output.txt").exists()
 
@@ -341,6 +400,8 @@ def test_interrupting_the_wait_cancels_the_task_on_the_node(scan_dir, output_dir
     node = FakeNode(updates=[task_info(TaskStatus.RUNNING, 10.0)], interrupt=True)
 
     with pytest.raises(KeyboardInterrupt):
-        make_engine(node).reconstruct(request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None)
+        make_engine(node).reconstruct(
+            request(scan_dir, None, ScanSettings()), output_dir, lambda f, m: None
+        )
 
     assert node.task.canceled is True
