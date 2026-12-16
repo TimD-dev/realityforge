@@ -12,6 +12,8 @@ I scanned a stone tower with 104 photos from a DJI Mini 4 Pro. The model keeps t
 
 ![Four drone photos of the stone tower next to the reconstructed 3D model in Godot](docs/images/tower-scan.png)
 
+Open `godot/viewer/project.godot` and run the main scene to see the bundled tower.
+
 ## Local run
 
 From the repo root, with the photos in `data/tower_001/`:
@@ -21,7 +23,7 @@ docker compose up -d
 uv run python -m realityforge tower_001
 ```
 
-Open `godot/viewer/project.godot` and drag the GLB from `assets/` into the scene. Add `--from postprocess` to redo the GLB without rebuilding the mesh.
+Exports go to `godot/viewer/assets/`. Add `--from postprocess` to redo the GLB without rebuilding the mesh.
 
 ## Dev checks
 

@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://cymjaywq15k3x"]
 
 [ext_resource type="Script" uid="uid://dadv1a1x8ccsl" path="res://free_fly_camera.gd" id="1_camera"]
-[ext_resource type="PackedScene" uid="uid://cn0gdsssghrsk" path="res://assets/tower_001.glb" id="2_0xm2m"]
+[ext_resource type="PackedScene" path="res://assets/tower_001.glb" id="2_0xm2m"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_horizon_color = Color(0.66, 0.67, 0.68, 1)
